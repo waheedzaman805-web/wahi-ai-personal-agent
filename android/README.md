@@ -2,8 +2,9 @@
 
 Native Android application foundation. Login/signup is intentionally deferred.
 
-## Included in version 1.1
+## Included in version 1.2
 - Urdu-first voice input with Android speech recognition; tap the microphone for each command.
+- Optional microphone foreground service for continued speech recognition while the screen is off. It displays a persistent Android notification; tap the notification to return to the app. Start it only while the app is visible, and stop it with the app button or notification action.
 - Spoken replies using Android TextToSpeech when an Urdu voice is installed.
 - Opens WhatsApp, YouTube, Chrome/browser, Gmail, Facebook, Instagram, camera, Settings, Messages, and phone dialer when installed/available.
 - Searches Pakistan jobs and Google Maps.
@@ -19,7 +20,8 @@ Add `GEMINI_API_KEY` as an environment variable in the Vercel project. Create it
 
 ## Important limitations
 - This is the first usable foundation, not yet a full autonomous/always-on assistant.
-- Voice recognition starts only after tapping the microphone; no always-listening hotword or screen-off microphone service is included.
+- Background voice mode is user-started and visibly indicated by an ongoing notification. It is not a hidden hotword detector; Android may restrict microphone use, speech recognition availability, or service lifetime depending on OS version and device power settings.
+- Background recognition does not silently execute commands. Return to the app to review and submit recognized text. Android restricts launching other apps from the background.
 - Android does not allow silent unrestricted control of other apps. Calls, SMS and WhatsApp messages require user review/confirmation.
 - Urdu speech recognition and Urdu text-to-speech depend on services/voices available on the phone.
 - AI chat requires internet and a valid provider key; quotas and provider availability may apply.

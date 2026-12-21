@@ -1,20 +1,23 @@
 # WAHI AI Personal Agent — Android
 
-This is the first native Android foundation for WAHI AI Personal Agent.
+Native Android app foundation for the WAHI AI Personal Agent.
 
-## First build
-GitHub Actions builds a debug APK when files in this folder change. Open the repository's Actions tab, select **Build WAHI AI Android APK**, and download the artifact named `wahi-ai-personal-agent-debug-apk` after a successful run.
+## Current app features
+- Urdu voice input using Android speech recognition (tap the microphone to start).
+- Spoken replies using Android TextToSpeech when an Urdu voice is installed.
+- Opens WhatsApp, YouTube, Chrome/browser, camera, and Android settings.
+- Opens Pakistan job searches and Google Maps searches.
+- Opens the phone dialer with a supplied number; it does not place calls automatically.
+- Prepares a WhatsApp message for the user; the user must select the recipient and press Send.
+- Opens an SMS composer with a supplied number and message; the user must press Send.
+- Answers general questions through the Vercel chat API.
 
-## Current capabilities
-- Native Android app shell
-- Urdu speech input using Android speech recognition
-- Spoken responses using Android TextToSpeech (Urdu voice availability depends on the device)
-- Opens installed WhatsApp, YouTube, and Chrome apps
-- Opens a Pakistan jobs search in the browser
-- Sends general questions to the existing Vercel chat endpoint
+## Build
+GitHub Actions builds a debug APK when files in `android/**` change. The workflow is **Build WAHI AI Android APK**. The artifact is named `wahi-ai-personal-agent-debug-apk`.
 
-## Important limits
-- This is an early test build, not a finished autonomous agent.
-- Voice recognition is initiated by tapping the microphone; always-listening/background operation is not implemented.
-- WhatsApp opens the app; sending messages still requires a user-confirmed workflow.
-- AI replies require `GEMINI_API_KEY` to be configured in the Vercel project.
+## Requirements and limitations
+- Configure `GEMINI_API_KEY` as an environment variable in the Vercel project for AI answers. Never put the key in the Android app or commit it to GitHub.
+- This is an early version. It does not listen continuously or operate while the phone is locked.
+- It does not silently send WhatsApp/SMS messages, make calls, or control other apps without the user's confirmation.
+- Android permissions, installed apps, device speech recognition, and available Urdu text-to-speech voices affect behavior.
+- Login/signup is intentionally deferred.

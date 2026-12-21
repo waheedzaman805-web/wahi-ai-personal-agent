@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -15,6 +16,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -27,7 +29,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
     private val worker = Executors.newSingleThreadExecutor()
     private val apiUrl = "https://wahi-ai-personal-agent.vercel.app/api/chat"
-    private val accent = 0xFF477D62.toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,13 +37,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
         }
-        addLine("WAHI AI", "السلام علیکم! میں آپ کا ذاتی اسسٹنٹ ہوں۔ مائیکروفون دبائیں اور بات کریں۔")
+        addLine("WAHI AI", "السلام علیکم! میں آپ کا ذاتی اسسٹنٹ ہوں۔ مائیکروفون دبائیں اور بات کریں۔\n\nکمانڈز دیکھنے کے لیے مدد لکھیں۔")
     }
 
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 20)
+            setPadding(22, 26, 22, 18)
             setBackgroundColor(0xFFF7F8F4.toInt())
         }
         val title = TextView(this).apply {
@@ -52,17 +53,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER
         }
         root.addView(title, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val subtitle = TextView(this).apply {
+            text = "آپ کا اردو اور انگریزی وائس اسسٹنٹ"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(0xFF64736B.toInt())
+        }
+        root.addView(subtitle)
         val scroll = ScrollView(this)
         log = TextView(this).apply {
             textSize = 16f
             setTextColor(0xFF25332D.toInt())
-            setPadding(4, 24, 4, 24)
+            setPadding(4, 22, 4, 22)
         }
         scroll.addView(log)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         input = EditText(this).apply {
             hint = "اپنا پیغام لکھیں یا مائیکروفون دبائیں"
             textSize = 16f
+            setSingleLine(false)
+            minLines = 1
+            maxLines = 3
         }
         root.addView(input, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -71,19 +82,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { listen() }
         }
         val send = Button(this).apply {
-            text = "پیغام بھیجیں"
-            setOnClickListener { val value = input.text.toString().trim(); if (value.isNotEmpty()) handle(value) }
+            text = "بھیجیں"
+            setOnClickListener {
+                val value = input.text.toString().trim()
+                if (value.isNotEmpty()) handle(value)
+            }
         }
         actions.addView(mic, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(send, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(actions)
+        val help = Button(this).apply {
+            text = "مدد اور وائس کمانڈز"
+            setOnClickListener { showHelp() }
+        }
+        root.addView(help, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
     }
 
     private fun addLine(who: String, text: String) {
-        runOnUiThread {
-            log.append("\n$who\n$text\n")
-        }
+        runOnUiThread { log.append("\n$who\n$text\n") }
     }
 
     private fun listen() {
@@ -123,18 +140,74 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handle(command: String) {
         input.setText("")
         addLine("آپ", command)
-        val normalized = command.lowercase(Locale.ROOT)
+        val normalized = command.lowercase(Locale.ROOT).trim()
         when {
+            normalized == "help" || normalized == "مدد" || normalized.contains("کیا کر سکتے") || normalized.contains("what can you do") -> showHelp()
+            normalized.contains("whatsapp") && (normalized.contains("message") || normalized.contains("پیغام") || normalized.contains("بھیج")) ||
+                command.contains("واٹس ایپ") && (command.contains("پیغام") || command.contains("بھیج")) -> shareWhatsAppMessage(extractMessage(command))
             normalized.contains("whatsapp") || command.contains("واٹس ایپ") -> openApp("com.whatsapp", "WhatsApp")
             normalized.contains("youtube") || command.contains("یوٹیوب") -> openApp("com.google.android.youtube", "YouTube")
-            normalized.contains("chrome") || command.contains("کروم") -> openApp("com.android.chrome", "Chrome")
-            normalized.contains("job") || command.contains("نوکری") || command.contains("جاب") -> {
-                val search = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=jobs+in+Pakistan"))
-                startActivity(search)
-                speak("میں نے پاکستان میں نوکریوں کی تلاش کھول دی ہے۔")
+            normalized.contains("chrome") || command.contains("کروم") || command.contains("browser") || command.contains("براوزر") -> openWeb("https://www.google.com", "Chrome / Browser")
+            normalized.contains("call") || command.contains("کال کرو") || command.contains("فون کرو") -> dialNumber(extractPhone(command))
+            normalized.contains("sms") || command.contains("ایس ایم ایس") || command.contains("ٹیکسٹ میسج") -> composeSms(extractPhone(command), extractMessage(command))
+            normalized.contains("map") || command.contains("راستہ") || command.contains("نقشہ") -> searchMaps(command)
+            normalized.contains("job") || command.contains("نوکری") || command.contains("جاب") -> openWeb("https://www.google.com/search?q=Pakistan+jobs+today", "پاکستان میں نوکریاں")
+            normalized.contains("camera") || command.contains("کیمرہ") -> launchIntent(Intent(MediaStore.ACTION_IMAGE_CAPTURE), "کیمرہ")
+            normalized.contains("settings") || command.contains("سیٹنگ") -> launchIntent(Intent(android.provider.Settings.ACTION_SETTINGS), "Settings")
+            normalized.contains("date") || normalized.contains("time") || command.contains("وقت") || command.contains("تاریخ") -> {
+                val now = java.text.SimpleDateFormat("EEEE, dd MMMM yyyy — hh:mm a", Locale("ur", "PK")).format(java.util.Date())
+                addLine("WAHI AI", "ابھی $now ہے۔")
+                speak("ابھی $now ہے۔")
             }
             else -> askAi(command)
         }
+    }
+
+    private fun extractMessage(command: String): String {
+        val cleaned = command.replace(Regex("(?i)whatsapp|واٹس ایپ|پر|پیغام|message|بھیج دو|بھیجیں|بھیجو"), "").trim()
+        return cleaned.ifBlank { "السلام علیکم" }
+    }
+
+    private fun extractPhone(command: String): String {
+        return Regex("[+0-9][0-9\\s-]{6,}").find(command)?.value?.replace(Regex("[\\s-]"), "") ?: ""
+    }
+
+    private fun shareWhatsAppMessage(message: String) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
+            setPackage("com.whatsapp")
+        }
+        try {
+            startActivity(intent)
+            addLine("WAHI AI", "پیغام WhatsApp میں تیار ہے۔ بھیجنے سے پہلے وصول کنندہ منتخب کرکے خود Send دبائیں۔")
+            speak("پیغام واٹس ایپ میں تیار ہے۔ بھیجنے سے پہلے چیک کر لیں۔")
+        } catch (_: Exception) {
+            val fallback = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, message)
+            }
+            startActivity(Intent.createChooser(fallback, "پیغام شیئر کریں"))
+        }
+    }
+
+    private fun dialNumber(number: String) {
+        if (number.isBlank()) {
+            addLine("WAHI AI", "کال کرنے کے لیے نمبر بھی بتائیں، مثلاً کال کرو 03001234567۔")
+            return
+        }
+        launchIntent(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")), "فون ڈائلر")
+    }
+
+    private fun composeSms(number: String, message: String) {
+        val uri = if (number.isBlank()) Uri.parse("smsto:") else Uri.parse("smsto:$number")
+        val intent = Intent(Intent.ACTION_SENDTO, uri).apply { putExtra("sms_body", message) }
+        launchIntent(intent, "SMS")
+    }
+
+    private fun searchMaps(command: String) {
+        val query = Uri.encode(command.replace(Regex("(?i)open|map|maps|راستہ|نقشہ|دکھاؤ"), "").trim().ifBlank { "nearby places" })
+        openWeb("https://www.google.com/maps/search/?api=1&query=$query", "Google Maps")
     }
 
     private fun openApp(packageName: String, label: String) {
@@ -148,11 +221,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun openWeb(url: String, label: String) {
+        launchIntent(Intent(Intent.ACTION_VIEW, Uri.parse(url)), label)
+    }
+
+    private fun launchIntent(intent: Intent, label: String) {
+        try {
+            startActivity(intent)
+            speak("$label کھول رہا ہوں۔")
+        } catch (_: Exception) {
+            addLine("WAHI AI", "$label کھولنے میں مسئلہ آیا۔")
+        }
+    }
+
+    private fun showHelp() {
+        val help = "میں ابھی یہ کام کر سکتا ہوں:\n\n• WhatsApp کھولو\n• YouTube کھولو\n• Chrome کھولو\n• پاکستان میں نوکریاں تلاش کرو\n• کال کرو 03001234567 (صرف ڈائلر کھلے گا)\n• SMS 03001234567\n• Google Maps میں جگہ تلاش کرو\n• کیمرہ کھولو\n• سیٹنگ کھولو\n• وقت اور تاریخ بتاؤ\n• عام سوالات پوچھو (AI کے لیے Vercel پر GEMINI_API_KEY ضروری ہے)\n\nWhatsApp پیغام بھیجنے کی کمانڈ: واٹس ایپ پیغام بھیجو السلام علیکم۔ بھیجنے سے پہلے آپ خود تصدیق کریں گے۔"
+        addLine("WAHI AI — مدد", help)
+        speak("میں ایپس کھول سکتا ہوں، نوکریاں تلاش کر سکتا ہوں، کال ڈائلر اور میسج تیار کر سکتا ہوں۔")
+    }
+
     private fun askAi(message: String) {
         addLine("WAHI AI", "جواب تیار ہو رہا ہے…")
         worker.execute {
+            var connection: HttpURLConnection? = null
             try {
-                val connection = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                connection = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15000
                     readTimeout = 30000
@@ -160,17 +253,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     setRequestProperty("Content-Type", "application/json")
                 }
                 connection.outputStream.use {
-                    it.write(JSONObject().put("message", message).put("history", org.json.JSONArray()).toString().toByteArray())
+                    it.write(JSONObject().put("message", message).put("history", JSONArray()).toString().toByteArray())
                 }
-                val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val response = stream.bufferedReader().use { it.readText() }
                 val json = JSONObject(response)
-                val answer = if (connection.responseCode in 200..299) json.optString("reply") else json.optString("error", "AI سروس میں مسئلہ ہے۔")
-                connection.disconnect()
+                val answer = if (code in 200..299) json.optString("reply") else json.optString("error", "AI سروس میں مسئلہ ہے۔")
                 addLine("WAHI AI", answer)
                 speak(answer)
             } catch (_: Exception) {
                 addLine("WAHI AI", "AI سے رابطہ نہیں ہو سکا۔ انٹرنیٹ اور API سیٹنگ چیک کریں۔")
+            } finally {
+                connection?.disconnect()
             }
         }
     }
@@ -182,7 +277,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) tts.language = Locale("ur", "PK")
+        if (status == TextToSpeech.SUCCESS) {
+            val result = tts.setLanguage(Locale("ur", "PK"))
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts.language = Locale("en", "US")
+            }
+        }
     }
 
     override fun onDestroy() {

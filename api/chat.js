@@ -11,7 +11,10 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: "AI is not configured yet. Add GEMINI_API_KEY in the hosting environment." });
   }
 
-  const body = req.body || {};
+  let body = req.body || {};
+  if (typeof body === "string") {
+    try { body = JSON.parse(body); } catch { body = {}; }
+  }
   const message = typeof body.message === "string" ? body.message.trim() : "";
   const history = Array.isArray(body.history) ? body.history.slice(-12) : [];
   if (!message) return res.status(400).json({ error: "Please enter a message." });
@@ -25,10 +28,15 @@ export default async function handler(req, res) {
   contents.push({ role: "user", parts: [{ text: message }] });
 
   try {
-    const upstream = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-      {
-        method: "POST",
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 35000);
+    let upstream;
+    try {
+      upstream = await fetch(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        {
+          method: "POST",
+          signal: controller.signal,
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({
           systemInstruction: {
@@ -37,8 +45,11 @@ export default async function handler(req, res) {
           contents,
           generationConfig: { temperature: 0.7, maxOutputTokens: 1200 }
         })
-      }
-    );
+        }
+      );
+    } finally {
+      clearTimeout(timeout);
+    }
 
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {

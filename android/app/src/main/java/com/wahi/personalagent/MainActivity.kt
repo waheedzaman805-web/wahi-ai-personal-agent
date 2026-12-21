@@ -29,6 +29,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var input: EditText
     private lateinit var tts: TextToSpeech
     private val worker = Executors.newSingleThreadExecutor()
+    private val conversationHistory = mutableListOf<Pair<String, String>>()
     private val apiUrl = "https://wahi-ai-personal-agent.vercel.app/api/chat"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -253,14 +254,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                 }
+                val historyJson = JSONArray()
+                synchronized(conversationHistory) {
+                    conversationHistory.takeLast(10).forEach { (userText, assistantText) ->
+                        historyJson.put(JSONObject().put("role", "user").put("text", userText))
+                        historyJson.put(JSONObject().put("role", "model").put("text", assistantText))
+                    }
+                }
                 connection.outputStream.use {
-                    it.write(JSONObject().put("message", message).put("history", JSONArray()).toString().toByteArray())
+                    it.write(JSONObject().put("message", message).put("history", historyJson).toString().toByteArray())
                 }
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val response = stream.bufferedReader().use { it.readText() }
                 val json = JSONObject(response)
                 val answer = if (code in 200..299) json.optString("reply") else json.optString("error", "AI سروس میں مسئلہ ہے۔")
+                if (code in 200..299 && answer.isNotBlank()) {
+                    synchronized(conversationHistory) {
+                        conversationHistory.add(message to answer)
+                        while (conversationHistory.size > 10) conversationHistory.removeAt(0)
+                    }
+                }
                 addLine("WAHI AI", answer)
                 speak(answer)
             } catch (_: Exception) {

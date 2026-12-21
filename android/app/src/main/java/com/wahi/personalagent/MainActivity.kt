@@ -2,6 +2,7 @@ package com.wahi.personalagent
 
 import android.Manifest
 import android.app.Activity
+import android.os.Build
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -93,6 +94,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         actions.addView(mic, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(send, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(actions)
+        val backgroundVoice = Button(this).apply {
+            text = "پس منظر وائس موڈ شروع کریں"
+            setOnClickListener {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+                    return@setOnClickListener
+                }
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 43)
+                }
+                val serviceIntent = Intent(this@MainActivity, BackgroundVoiceService::class.java)
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+                addLine("WAHI AI", "پس منظر وائس موڈ شروع کیا جا رہا ہے۔ نوٹیفکیشن میں مائیکروفون چلنے کا نشان رہے گا۔")
+            }
+        }
+        root.addView(backgroundVoice, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val stopBackgroundVoice = Button(this).apply {
+            text = "پس منظر وائس موڈ بند کریں"
+            setOnClickListener {
+                stopService(Intent(this@MainActivity, BackgroundVoiceService::class.java))
+                addLine("WAHI AI", "پس منظر وائس موڈ بند کر دیا گیا۔")
+            }
+        }
+        root.addView(stopBackgroundVoice, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         val help = Button(this).apply {
             text = "مدد اور وائس کمانڈز"
             setOnClickListener { showHelp() }
@@ -189,7 +214,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun extractMessage(command: String): String {
         return command
-            .replace(Regex("(?i)whatsapp|واٹس ایپ|پر|پیغام|message|send|بھیج دو|بھیجیں|بھیجو|بھیج"), "")
+            .replace(Regex("(?i)whatsapp|واٹس ایپ|پیغام|message|send|بھیج دو|بھیجیں|بھیجو|بھیج"), "")
             .replace(Regex("(?:\\+?\\d[\\d\\s-]{6,}\\d)"), "")
             .trim()
             .ifBlank { "السلام علیکم" }

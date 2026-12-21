@@ -366,6 +366,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        val recognized = intent?.getStringExtra(BackgroundVoiceService.EXTRA_RECOGNIZED_TEXT).orEmpty()
+        if (recognized.isNotBlank()) {
+            input.setText(recognized)
+            addLine("پس منظر وائس", "یہ بات سنی گئی: $recognized\nجائزہ لے کر بھیجیں دبائیں۔")
+        }
+    }
+
     override fun onDestroy() {
         if (::tts.isInitialized) tts.shutdown()
         worker.shutdown()

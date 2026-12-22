@@ -31,6 +31,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var log: TextView
     private lateinit var input: EditText
     private lateinit var tts: TextToSpeech
+    private lateinit var prefs: android.content.SharedPreferences
+    private val appChoices = linkedMapOf(
+        "WhatsApp" to "com.whatsapp", "Facebook" to "com.facebook.katana",
+        "Messenger" to "com.facebook.orca", "YouTube" to "com.google.android.youtube",
+        "Instagram" to "com.instagram.android", "Gmail" to "com.google.android.gm",
+        "Chrome" to "com.android.chrome", "Telegram" to "org.telegram.messenger",
+        "TikTok" to "com.zhiliaoapp.musically", "Snapchat" to "com.snapchat.android"
+    )
     private val worker = Executors.newSingleThreadExecutor()
     private val conversationHistory = mutableListOf<Pair<String, String>>()
     private val apiUrl = "https://wahi-ai-personal-agent.vercel.app/api/chat"
@@ -41,7 +49,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
+        prefs = getSharedPreferences("wahi_agent_settings", MODE_PRIVATE)
         buildScreen()
+        log.text = prefs.getString("activity_log", "").orEmpty()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
         }
@@ -124,6 +134,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         root.addView(stopBackgroundVoice, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val connections = Button(this).apply {
+            text = "ایپس کنیکٹ / ON-OFF سیٹنگز"
+            setOnClickListener { showAppConnections() }
+        }
+        root.addView(connections, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         val help = Button(this).apply {
             text = "مدد اور وائس کمانڈز"
             setOnClickListener { showHelp() }
@@ -133,10 +148,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun addLine(who: String, text: String) {
-        runOnUiThread {
-            log.append("\n$who\n$text\n")
+        val stamp = java.text.SimpleDateFormat("dd-MM-yyyy HH:mm:ss", Locale.getDefault()).format(java.util.Date())
+        val entry = stamp + "  " + who + "\n" + text + "\n\n"
+        if (::prefs.isInitialized) {
+            val old = prefs.getString("activity_log", "").orEmpty()
+            prefs.edit().putString("activity_log", (old + entry).takeLast(16000)).apply()
         }
+        runOnUiThread { log.append("\n" + entry) }
     }
+
+    private fun showAppConnections() {
+        val labels = appChoices.keys.toTypedArray()
+        val checked = BooleanArray(labels.size) { i -> prefs.getBoolean("app_" + appChoices[labels[i]], false) }
+        AlertDialog.Builder(this).setTitle("اپنی ایپس کنیکٹ کریں")
+            .setMultiChoiceItems(labels, checked) { _, which, enabled ->
+                val packageName = appChoices[labels[which]]!!
+                prefs.edit().putBoolean("app_" + packageName, enabled).apply()
+                addLine("ایپ سیٹنگ", labels[which] + if (enabled) " ON" else " OFF")
+            }
+            .setPositiveButton("محفوظ کریں", null)
+            .setNeutralButton("تمام ایپس بند کریں") { _, _ ->
+                appChoices.values.forEach { prefs.edit().putBoolean("app_" + it, false).apply() }
+                addLine("ایپ سیٹنگ", "تمام ایپس OFF کر دی گئیں۔")
+            }.show()
+    }
+
+    private fun appIsEnabled(packageName: String): Boolean = prefs.getBoolean("app_" + packageName, false)
 
     private fun listen() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -184,6 +221,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .trim()
             .ifBlank { rawCommand }
         val normalized = command.lowercase(Locale.ROOT).trim()
+        val requestedPackage = when {
+            normalized.contains("whatsapp") || command.contains("واٹس ایپ") -> "com.whatsapp"
+            normalized.contains("facebook") || command.contains("فیس بک") -> "com.facebook.katana"
+            normalized.contains("youtube") || command.contains("یوٹیوب") -> "com.google.android.youtube"
+            normalized.contains("instagram") || command.contains("انسٹاگرام") -> "com.instagram.android"
+            normalized.contains("gmail") || command.contains("جی میل") -> "com.google.android.gm"
+            normalized.contains("telegram") -> "org.telegram.messenger"
+            else -> null
+        }
+        if (requestedPackage != null && !appIsEnabled(requestedPackage)) {
+            addLine("WAHI AI", "یہ ایپ OFF ہے۔ پہلے ایپس کنیکٹ / ON-OFF سیٹنگز میں اسے ON کریں۔")
+            return
+        }
         when {
             normalized == "help" || normalized == "مدد" || normalized.contains("کیا کر سکتے") || normalized.contains("what can you do") -> showHelp()
             (normalized.contains("whatsapp") || command.contains("واٹس ایپ")) &&

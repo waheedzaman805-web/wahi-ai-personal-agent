@@ -120,6 +120,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 43)
                 }
+                prefs.edit().putBoolean("agent_enabled", true).apply()
                 val serviceIntent = Intent(this@MainActivity, BackgroundVoiceService::class.java)
                 if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
                 addLine("WAHI AI", "پس منظر وائس موڈ شروع کیا جا رہا ہے۔ نوٹیفکیشن میں مائیکروفون چلنے کا نشان رہے گا۔")
@@ -129,6 +130,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val stopBackgroundVoice = Button(this).apply {
             text = "پس منظر وائس موڈ بند کریں"
             setOnClickListener {
+                prefs.edit().putBoolean("agent_enabled", false).apply()
                 stopService(Intent(this@MainActivity, BackgroundVoiceService::class.java))
                 addLine("WAHI AI", "پس منظر وائس موڈ بند کر دیا گیا۔")
             }

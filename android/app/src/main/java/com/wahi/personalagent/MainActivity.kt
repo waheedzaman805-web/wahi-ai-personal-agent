@@ -139,6 +139,39 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { showAppConnections() }
         }
         root.addView(connections, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val masterToggle = Button(this).apply {
+            text = if (prefs.getBoolean("agent_enabled", false)) "ایجنٹ ON ہے — بند کریں" else "ایجنٹ OFF ہے — شروع کریں"
+            setOnClickListener {
+                val enabled = !prefs.getBoolean("agent_enabled", false)
+                prefs.edit().putBoolean("agent_enabled", enabled).apply()
+                text = if (enabled) "ایجنٹ ON ہے — بند کریں" else "ایجنٹ OFF ہے — شروع کریں"
+                if (enabled) {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+                    } else {
+                        val serviceIntent = Intent(this@MainActivity, BackgroundVoiceService::class.java)
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
+                    }
+                    addLine("ایجنٹ کنٹرول", "WAHI AI ایجنٹ ON کیا گیا۔")
+                } else {
+                    stopService(Intent(this@MainActivity, BackgroundVoiceService::class.java))
+                    addLine("ایجنٹ کنٹرول", "WAHI AI ایجنٹ OFF کیا گیا۔")
+                }
+            }
+        }
+        root.addView(masterToggle, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val clearHistory = Button(this).apply {
+            text = "چیٹ / ہسٹری صاف کریں"
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setMessage("محفوظ چیٹ اور ایکٹیویٹی ہسٹری صاف کر دیں؟")
+                    .setPositiveButton("صاف کریں") { _, _ ->
+                        prefs.edit().remove("activity_log").apply()
+                        log.text = ""
+                        addLine("WAHI AI", "ہسٹری صاف کر دی گئی۔")
+                    }.setNegativeButton("منسوخ", null).show()
+            }
+        }
+        root.addView(clearHistory, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         val help = Button(this).apply {
             text = "مدد اور وائس کمانڈز"
             setOnClickListener { showHelp() }

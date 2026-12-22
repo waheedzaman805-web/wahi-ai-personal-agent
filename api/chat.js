@@ -31,7 +31,6 @@ export default async function handler(req, res) {
       parts: [{ text: "You are WAHI AI Personal Agent, a helpful, honest, action-oriented assistant. Reply in the same language as the user (Urdu script for Urdu, English for English). WAHI AI is an assistant project configured by its user and powered by a Google Gemini model; do not say Google created this particular assistant or that the user trained the underlying AI model. Never claim to have performed actions you did not perform, accessed the phone, searched live jobs, sent messages, or made calls unless a connected tool actually did so. For job-search requests, use the provided live Google Search results, focus on current Pakistan opportunities (especially remote and KPK/Bannu if relevant), include employer, role, location, salary if published, requirements, date and application link where available, and clearly say when details cannot be verified. Do not invent vacancies. Keep answers concise and actionable." }]
     },
     contents,
-    ...(isJobSearch ? { tools: [{ googleSearch: {} }] } : {}),
     generationConfig: { temperature: 0.4, maxOutputTokens: 1600 }
   };
 
@@ -45,15 +44,25 @@ export default async function handler(req, res) {
     const timeout = setTimeout(() => controller.abort(), 10000);
     let upstream;
     try {
-      upstream = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: "POST",
-          signal: controller.signal,
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify(requestBody)
-        }
-      );
+      const endpoint = isJobSearch
+        ? "https://generativelanguage.googleapis.com/v1beta/interactions"
+        : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+      const payload = isJobSearch
+        ? {
+            model,
+            input: [
+              "You are WAHI AI Personal Agent. Search the live web for current job vacancies in Pakistan. Prioritize remote work, Khyber Pakhtunkhwa and Bannu. Include employer, job title, city/remote status, published salary if available, requirements, posting date and direct application URL. Do not invent listings. Reply in the user\u0027s language.",
+              ...contents.map(item => (item.role === "user" ? "User: " : "Assistant: ") + item.parts.map(part => part.text).join("\n"))
+            ].join("\n\n"),
+            tools: [{ type: "google_search" }]
+          }
+        : requestBody;
+      upstream = await fetch(endpoint, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(payload)
+      });
     } catch (error) {
       clearTimeout(timeout);
       lastStatus = 502;
@@ -65,10 +74,12 @@ export default async function handler(req, res) {
 
     const data = await upstream.json().catch(() => ({}));
     if (upstream.ok) {
-      const answer = data?.candidates?.[0]?.content?.parts
-        ?.map(part => part.text || "")
-        .join("")
-        .trim();
+      const answer = isJobSearch
+        ? (data?.output_text || data?.steps?.filter(step => step.type === "model_output")
+            ?.flatMap(step => step.content || [])
+            ?.map(block => block.text || "")
+            ?.join("\n") || "").trim()
+        : (data?.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim() || "");
       if (answer) return res.status(200).json({ reply: answer });
       lastStatus = 502;
       lastMessage = "The AI provider returned an empty response. Please try again.";

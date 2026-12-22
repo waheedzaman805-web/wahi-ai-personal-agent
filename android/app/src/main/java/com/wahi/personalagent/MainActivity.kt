@@ -389,7 +389,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showHelp() {
-        val help = "میں یہ کام کر سکتا ہوں:\n\n• WhatsApp کھولو یا پیغام تیار کرو\n• YouTube، Chrome، Gmail، Facebook، Instagram کھولو\n• پاکستان میں نوکریاں تلاش کرو\n• کال کرو 03001234567 (صرف ڈائلر کھلے گا)\n• SMS 03001234567 (بھیجنے سے پہلے تصدیق ہوگی)\n• Google Maps میں جگہ تلاش کرو\n• کیمرہ، Settings، Messages اور فون ڈائلر کھولو\n• وقت اور تاریخ بتاؤ\n• عام سوالات پوچھو (AI کے لیے Vercel پر GEMINI_API_KEY ضروری ہے)\n\nWhatsApp مثال: واٹس ایپ پیغام بھیجو 03001234567 السلام علیکم۔ بھیجنے سے پہلے خود تصدیق کرو۔\n\nنوٹ: ایپس اور آواز کی دستیابی فون کی سیٹنگز اور انسٹال شدہ ایپس پر منحصر ہے۔"
+        val help = "میں یہ کام کر سکتا ہوں:\n\n• WhatsApp کھولو یا پیغام تیار کرو\n• YouTube، Chrome، Gmail، Facebook، Instagram کھولو\n• پاکستان میں نوکریاں تلاش کرو\n• کسی کانٹیکٹ کے نام سے کال: کال کرو سلمان (اجازت کے بعد نمبر تلاش ہوگا، تصدیق پر ڈائلر کھلے گا)\n• نمبر سے کال: کال کرو 03001234567\n• SMS 03001234567 (بھیجنے سے پہلے تصدیق ہوگی)\n• Google Maps میں جگہ تلاش کرو\n• کیمرہ، Settings، Messages اور فون ڈائلر کھولو\n• وقت اور تاریخ بتاؤ\n• عام سوالات پوچھو (AI کے لیے Vercel پر GEMINI_API_KEY ضروری ہے)\n\nWhatsApp مثال: واٹس ایپ پیغام بھیجو 03001234567 السلام علیکم۔ بھیجنے سے پہلے خود تصدیق کرو۔\n\nنوٹ: ایپس اور آواز کی دستیابی فون کی سیٹنگز اور انسٹال شدہ ایپس پر منحصر ہے۔"
         addLine("WAHI AI — مدد", help)
         speak("میں آپ کی ایپس کھول سکتا ہوں، نوکریاں تلاش کر سکتا ہوں، کال اور میسج تیار کر سکتا ہوں اور عام سوالات کے جواب دے سکتا ہوں۔")
     }
@@ -449,6 +449,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val result = tts.setLanguage(Locale("ur", "PK"))
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts.language = Locale("en", "US")
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 44) {
+            val query = pendingContactSearch
+            pendingContactSearch = ""
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && query.isNotBlank()) {
+                searchContactsAndOfferCall(query)
+            } else {
+                addLine("WAHI AI", "کانٹیکٹس تلاش کرنے کے لیے اجازت ضروری ہے۔ اجازت کے بغیر نام سے نمبر نہیں ڈھونڈ سکتا۔")
             }
         }
     }

@@ -27,43 +27,62 @@ export default async function handler(req, res) {
   }
   contents.push({ role: "user", parts: [{ text: message }] });
 
-  try {
+  const requestBody = {
+    systemInstruction: {
+      parts: [{ text: "You are WAHI AI Personal Agent, a helpful, honest, concise personal assistant. Reply in the same language as the user (Urdu script for Urdu, English for English). Never claim to have performed actions you did not perform. Give clear practical steps." }]
+    },
+    contents,
+    generationConfig: { temperature: 0.7, maxOutputTokens: 1200 }
+  };
+
+  // If one Gemini model is temporarily overloaded, try the next supported Flash model.
+  const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash"];
+  let lastStatus = 502;
+  let lastMessage = "The AI provider returned an error.";
+
+  for (const model of models) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 35000);
+    const timeout = setTimeout(() => controller.abort(), 18000);
     let upstream;
     try {
       upstream = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: "POST",
           signal: controller.signal,
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: "You are WAHI AI Personal Agent, a helpful, honest, concise personal assistant. Reply in the same language as the user (Urdu script for Urdu, English for English). Never claim to have performed actions you did not perform. Give clear practical steps." }]
-          },
-          contents,
-          generationConfig: { temperature: 0.7, maxOutputTokens: 1200 }
-        })
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify(requestBody)
         }
       );
+    } catch (error) {
+      clearTimeout(timeout);
+      lastStatus = 502;
+      lastMessage = error?.name === "AbortError" ? "The AI service timed out. Please try again." : "Could not reach the AI service. Please try again.";
+      continue;
     } finally {
       clearTimeout(timeout);
     }
 
     const data = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
-      const providerMessage = data?.error?.message || "The AI provider returned an error.";
-      const status = upstream.status === 429 ? 429 : upstream.status === 403 ? 403 : 502;
-      return res.status(status).json({ error: providerMessage });
+    if (upstream.ok) {
+      const answer = data?.candidates?.[0]?.content?.parts
+        ?.map(part => part.text || "")
+        .join("")
+        .trim();
+      if (answer) return res.status(200).json({ reply: answer });
+      lastStatus = 502;
+      lastMessage = "The AI provider returned an empty response. Please try again.";
+      continue;
     }
-    const answer = data?.candidates?.[0]?.content?.parts
-      ?.map(part => part.text || "")
-      .join("")
-      .trim();
-    if (!answer) return res.status(502).json({ error: "The AI provider returned an empty response. Please try again." });
-    return res.status(200).json({ reply: answer });
-  } catch {
-    return res.status(502).json({ error: "Could not reach the AI service. Please try again." });
+
+    lastStatus = upstream.status === 429 ? 429 : upstream.status === 403 ? 403 : 502;
+    lastMessage = data?.error?.message || "The AI provider returned an error.";
+
+    // Only switch models for temporary capacity/availability errors.
+    if (![429, 500, 502, 503, 504].includes(upstream.status)) {
+      return res.status(lastStatus).json({ error: lastMessage });
+    }
   }
+
+  return res.status(lastStatus).json({ error: lastMessage });
 }

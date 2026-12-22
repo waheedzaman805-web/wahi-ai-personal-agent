@@ -193,7 +193,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showAppConnections() {
-        val labels = appChoices.keys.toTypedArray()
+        val labels = appChoices.filter { (_, packageName) -> isAppInstalled(packageName) }.keys.toTypedArray()
+        if (labels.isEmpty()) { addLine("WAHI AI", "معاون ایپس انسٹال نہیں ملیں۔"); return }
         val checked = BooleanArray(labels.size) { i -> prefs.getBoolean("app_" + appChoices[labels[i]], false) }
         AlertDialog.Builder(this).setTitle("اپنی ایپس کنیکٹ کریں")
             .setMultiChoiceItems(labels, checked) { _, which, enabled ->
@@ -209,6 +210,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun appIsEnabled(packageName: String): Boolean = prefs.getBoolean("app_" + packageName, false)
+
+    private fun isAppInstalled(packageName: String): Boolean {
+        return try { packageManager.getApplicationInfo(packageName, 0); true }
+        catch (_: PackageManager.NameNotFoundException) { false }
+    }
 
     private fun listen() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {

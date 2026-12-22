@@ -269,6 +269,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             normalized.contains("instagram") || command.contains("انسٹاگرام") -> "com.instagram.android"
             normalized.contains("gmail") || command.contains("جی میل") -> "com.google.android.gm"
             normalized.contains("telegram") -> "org.telegram.messenger"
+            normalized.contains("messenger") -> "com.facebook.orca"
+            normalized.contains("tiktok") -> "com.zhiliaoapp.musically"
+            normalized.contains("snapchat") -> "com.snapchat.android"
+            normalized.contains("chrome") || normalized.contains("browser") -> "com.android.chrome"
             else -> null
         }
         if (requestedPackage != null && !appIsEnabled(requestedPackage)) {
@@ -284,6 +288,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             normalized.contains("whatsapp") || command.contains("واٹس ایپ") -> openApp("com.whatsapp", "WhatsApp")
             normalized.contains("youtube") || command.contains("یوٹیوب") -> openApp("com.google.android.youtube", "YouTube")
+            normalized.contains("facebook") || command.contains("فیس بک") -> openApp("com.facebook.katana", "Facebook")
+            normalized.contains("instagram") || command.contains("انسٹاگرام") -> openApp("com.instagram.android", "Instagram")
+            normalized.contains("messenger") -> openApp("com.facebook.orca", "Messenger")
+            normalized.contains("telegram") -> openApp("org.telegram.messenger", "Telegram")
+            normalized.contains("tiktok") -> openApp("com.zhiliaoapp.musically", "TikTok")
+            normalized.contains("snapchat") -> openApp("com.snapchat.android", "Snapchat")
+            normalized.contains("gmail") || command.contains("جی میل") -> openApp("com.google.android.gm", "Gmail")
             normalized.contains("chrome") || command.contains("کروم") || normalized.contains("browser") || command.contains("براوزر") -> openWeb("https://www.google.com", "Browser")
             normalized.contains("call") || command.contains("کال کرو") || command.contains("فون کرو") || command.contains("کال ملاؤ") -> {
                 val number = extractPhone(command)

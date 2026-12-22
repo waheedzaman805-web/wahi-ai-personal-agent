@@ -92,8 +92,14 @@ class BackgroundVoiceService : Service() {
                         }
                         override fun onResults(results: Bundle?) {
                             listening = false
-                            latestText = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                            if (latestText.isNotBlank()) updateNotification("سنا گیا: $latestText — ایپ کھول کر جائزہ لیں")
+                            val recognized = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                            val wakePhrase = Regex("(?i)^\\s*(?:hey|hi)\\s+wahi\\b|^\\s*(?:ہائے|ہائی|ہے)\\s*واہی")
+                            if (recognized.isNotBlank() && wakePhrase.containsMatchIn(recognized)) {
+                                latestText = recognized
+                                updateNotification("Hey Wahi سنا گیا — حکم چلانے کے لیے نوٹیفکیشن دبائیں")
+                            } else {
+                                updateNotification("سن رہا ہوں — شروع کرنے کے لیے Hey Wahi کہیں")
+                            }
                             handler.postDelayed({ startRecognition() }, 900)
                         }
                         override fun onPartialResults(partialResults: Bundle?) {}

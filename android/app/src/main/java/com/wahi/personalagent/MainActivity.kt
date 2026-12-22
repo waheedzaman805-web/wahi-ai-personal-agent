@@ -41,6 +41,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
         }
         addLine("WAHI AI", "السلام علیکم! میں آپ کا ذاتی اسسٹنٹ ہوں۔ مائیکروفون دبائیں اور اردو یا انگریزی میں بات کریں۔\n\nکمانڈز دیکھنے کے لیے مدد دبائیں۔")
+        handleRecognizedIntent(intent)
     }
 
     private fun buildScreen() {
@@ -366,12 +367,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        handleRecognizedIntent(intent)
+    }
+
+    private fun handleRecognizedIntent(intent: Intent?) {
         val recognized = intent?.getStringExtra(BackgroundVoiceService.EXTRA_RECOGNIZED_TEXT).orEmpty()
         if (recognized.isNotBlank()) {
             input.setText(recognized)
             addLine("پس منظر وائس", "یہ بات سنی گئی: $recognized\nجائزہ لے کر بھیجیں دبائیں۔")
+            intent?.removeExtra(BackgroundVoiceService.EXTRA_RECOGNIZED_TEXT)
         }
     }
 

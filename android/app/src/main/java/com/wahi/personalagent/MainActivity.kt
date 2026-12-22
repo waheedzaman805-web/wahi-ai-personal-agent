@@ -175,9 +175,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun handle(command: String) {
+    private fun handle(rawCommand: String) {
         input.setText("")
-        addLine("آپ", command)
+        addLine("آپ", rawCommand)
+        val command = rawCommand
+            .replace(Regex("(?i)^\\s*(?:hey|hi)\\s+wahi[, ]*"), "")
+            .replace(Regex("^(?:ہائے|ہائی)\\s+واہی[،, ]*"), "")
+            .trim()
+            .ifBlank { rawCommand }
         val normalized = command.lowercase(Locale.ROOT).trim()
         when {
             normalized == "help" || normalized == "مدد" || normalized.contains("کیا کر سکتے") || normalized.contains("what can you do") -> showHelp()

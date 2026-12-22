@@ -553,8 +553,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val recognized = intent?.getStringExtra(BackgroundVoiceService.EXTRA_RECOGNIZED_TEXT).orEmpty()
         if (recognized.isNotBlank()) {
             input.setText(recognized)
-            addLine("پس منظر وائس", "یہ بات سنی گئی: $recognized\nجائزہ لے کر بھیجیں دبائیں۔")
+            addLine("پس منظر وائس", "Hey Wahi کا حکم موصول ہوا؛ اب اسے چلایا جا رہا ہے۔")
             intent?.removeExtra(BackgroundVoiceService.EXTRA_RECOGNIZED_TEXT)
+            handle(recognized)
         }
     }
 

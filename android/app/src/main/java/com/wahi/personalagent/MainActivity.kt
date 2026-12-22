@@ -35,6 +35,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val conversationHistory = mutableListOf<Pair<String, String>>()
     private val apiUrl = "https://wahi-ai-personal-agent.vercel.app/api/chat"
     private var pendingContactSearch = ""
+    private var pendingWhatsAppContact = ""
+    private var pendingWhatsAppMessage = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -180,8 +182,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         when {
             normalized == "help" || normalized == "مدد" || normalized.contains("کیا کر سکتے") || normalized.contains("what can you do") -> showHelp()
             (normalized.contains("whatsapp") || command.contains("واٹس ایپ")) &&
-                (normalized.contains("message") || normalized.contains("send") || command.contains("پیغام") || command.contains("بھیج")) ->
-                shareWhatsAppMessage(extractMessage(command), extractPhone(command))
+                (normalized.contains("message") || normalized.contains("send") || command.contains("پیغام") || command.contains("بھیج")) -> {
+                if (extractPhone(command).isNotBlank()) shareWhatsAppMessage(extractMessage(command), extractPhone(command))
+                else findContactForWhatsApp(command)
+            }
             normalized.contains("whatsapp") || command.contains("واٹس ایپ") -> openApp("com.whatsapp", "WhatsApp")
             normalized.contains("youtube") || command.contains("یوٹیوب") -> openApp("com.google.android.youtube", "YouTube")
             normalized.contains("chrome") || command.contains("کروم") || normalized.contains("browser") || command.contains("براوزر") -> openWeb("https://www.google.com", "Browser")
@@ -193,8 +197,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 composeSms(extractPhone(command), extractMessage(command))
             normalized.contains("map") || command.contains("راستہ") || command.contains("نقشہ") ->
                 searchMaps(command)
-            normalized.contains("job") || command.contains("نوکری") || command.contains("جاب") ->
-                openWeb("https://www.google.com/search?q=Pakistan+jobs+today", "پاکستان میں نوکریاں")
+            normalized.contains("job") || command.contains("نوکری") || command.contains("جاب") || command.contains("ملازمت") ->
+                askAi("پاکستان میں تازہ اور تصدیق شدہ نوکریاں تلاش کریں۔ ترجیح: ریموٹ، خیبر پختونخوا اور بنوں۔ صارف کی درخواست: " + command)
             normalized.contains("camera") || command.contains("کیمرہ") ->
                 launchIntent(Intent(MediaStore.ACTION_IMAGE_CAPTURE), "کیمرہ")
             normalized.contains("settings") || command.contains("سیٹنگ") ->
@@ -257,6 +261,71 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } catch (_: Exception) {
                 addLine("WAHI AI", "پیغام شیئر کرنے کے لیے کوئی ایپ دستیاب نہیں۔")
             }
+        }
+    }
+
+
+    private fun findContactForWhatsApp(command: String) {
+        val english = Regex("(?i)(?:whatsapp\\s+)?(?:message|text)\\s+(?:to|for)\\s+(.+?)\\s+(?:saying|that|with message)\\s+(.+)$").find(command)
+        val urdu = Regex("(.+?)\\s+کو\\s+(?:واٹس ایپ\\s+پر\\s+)?(?:یہ\\s+)?(?:پیغام|میسج)\\s+(?:بھیجو|بھیج دو|بھیجیں)\\s*(.*)").find(command)
+        val name = (english?.groupValues?.get(1) ?: urdu?.groupValues?.get(1))
+            ?.replace(Regex("(?i)whatsapp|واٹس ایپ|please|send|message|پیغام|میسج"), "")
+            ?.trim().orEmpty()
+        val message = (english?.groupValues?.get(2) ?: urdu?.groupValues?.get(2)).orEmpty().trim()
+        if (name.isBlank() || message.isBlank()) {
+            addLine("WAHI AI", "نام اور پیغام کہیں: WhatsApp message to Salman saying I will call you later.")
+            return
+        }
+        pendingWhatsAppContact = name
+        pendingWhatsAppMessage = message
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 45)
+            return
+        }
+        searchWhatsAppContact(name, message)
+    }
+
+    private fun searchWhatsAppContact(name: String, message: String) {
+        val matches = mutableListOf<Pair<String, String>>()
+        try {
+            val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { cursor ->
+                val ni = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val pi = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val terms = name.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length > 1 }
+                while (cursor.moveToNext()) {
+                    val contactName = cursor.getString(ni).orEmpty()
+                    val number = cursor.getString(pi).orEmpty()
+                    val lower = contactName.lowercase(Locale.ROOT)
+                    if (number.isNotBlank() && terms.isNotEmpty() && terms.any { lower.contains(it) } &&
+                        matches.none { it.second == number }) matches.add(contactName to number)
+                }
+            }
+        } catch (_: Exception) {
+            addLine("WAHI AI", "کانٹیکٹس نہیں پڑھ سکا۔ اجازت اور فون کی Contacts ایپ چیک کریں۔")
+            return
+        }
+        if (matches.isEmpty()) {
+            addLine("WAHI AI", "'$name' آپ کے کانٹیکٹس میں نہیں ملا۔")
+            return
+        }
+        val choose: (Int) -> Unit = { index ->
+            val (contactName, number) = matches[index]
+            AlertDialog.Builder(this)
+                .setTitle("WhatsApp پیغام کی تصدیق")
+                .setMessage("$contactName\n$number\n\n$message\n\nWhatsApp میں پیغام کھول دوں؟")
+                .setPositiveButton("کھولیں") { _, _ ->
+                    val digits = number.filter { it.isDigit() }.let { if (it.startsWith("0")) "92" + it.drop(1) else it }
+                    openWeb("https://wa.me/$digits?text=" + Uri.encode(message), "WhatsApp پیغام")
+                    addLine("WAHI AI", "پیغام WhatsApp میں تیار ہے۔ خود چیک کرکے Send دبائیں۔")
+                }
+                .setNegativeButton("منسوخ", null)
+                .show()
+        }
+        if (matches.size == 1) choose(0) else {
+            AlertDialog.Builder(this).setTitle("رابطہ منتخب کریں")
+                .setItems(matches.map { it.first + " — " + it.second }.toTypedArray()) { _, which -> choose(which) }
+                .setNegativeButton("منسوخ", null).show()
         }
     }
 
@@ -389,7 +458,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showHelp() {
-        val help = "میں یہ کام کر سکتا ہوں:\n\n• WhatsApp کھولو یا پیغام تیار کرو\n• YouTube، Chrome، Gmail، Facebook، Instagram کھولو\n• پاکستان میں نوکریاں تلاش کرو\n• کسی کانٹیکٹ کے نام سے کال: کال کرو سلمان (اجازت کے بعد نمبر تلاش ہوگا، تصدیق پر ڈائلر کھلے گا)\n• نمبر سے کال: کال کرو 03001234567\n• SMS 03001234567 (بھیجنے سے پہلے تصدیق ہوگی)\n• Google Maps میں جگہ تلاش کرو\n• کیمرہ، Settings، Messages اور فون ڈائلر کھولو\n• وقت اور تاریخ بتاؤ\n• عام سوالات پوچھو (AI کے لیے Vercel پر GEMINI_API_KEY ضروری ہے)\n\nWhatsApp مثال: واٹس ایپ پیغام بھیجو 03001234567 السلام علیکم۔ بھیجنے سے پہلے خود تصدیق کرو۔\n\nنوٹ: ایپس اور آواز کی دستیابی فون کی سیٹنگز اور انسٹال شدہ ایپس پر منحصر ہے۔"
+        val help = "میں یہ کام کر سکتا ہوں:\n\n• WhatsApp کھولو یا پیغام تیار کرو\n• YouTube، Chrome، Gmail، Facebook، Instagram کھولو\n• پاکستان میں نوکریاں تلاش کرو\n• کسی کانٹیکٹ کے نام سے کال: کال کرو سلمان (اجازت کے بعد نمبر تلاش ہوگا، تصدیق پر ڈائلر کھلے گا)\n• نمبر سے کال: کال کرو 03001234567\n• SMS 03001234567 (بھیجنے سے پہلے تصدیق ہوگی)\n• Google Maps میں جگہ تلاش کرو\n• کیمرہ، Settings، Messages اور فون ڈائلر کھولو\n• وقت اور تاریخ بتاؤ\n• عام سوالات پوچھو (AI کے لیے Vercel پر GEMINI_API_KEY ضروری ہے)\n\nWhatsApp مثال: WhatsApp message to Salman saying I will call you later. پیغام بھیجنے سے پہلے خود Send دبائیں۔\n\nنوٹ: ایپس اور آواز کی دستیابی فون کی سیٹنگز اور انسٹال شدہ ایپس پر منحصر ہے۔"
         addLine("WAHI AI — مدد", help)
         speak("میں آپ کی ایپس کھول سکتا ہوں، نوکریاں تلاش کر سکتا ہوں، کال اور میسج تیار کر سکتا ہوں اور عام سوالات کے جواب دے سکتا ہوں۔")
     }
@@ -458,11 +527,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (requestCode == 44) {
             val query = pendingContactSearch
             pendingContactSearch = ""
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && query.isNotBlank()) {
-                searchContactsAndOfferCall(query)
-            } else {
-                addLine("WAHI AI", "کانٹیکٹس تلاش کرنے کے لیے اجازت ضروری ہے۔ اجازت کے بغیر نام سے نمبر نہیں ڈھونڈ سکتا۔")
-            }
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && query.isNotBlank()) searchContactsAndOfferCall(query)
+            else addLine("WAHI AI", "کانٹیکٹس تلاش کرنے کے لیے اجازت ضروری ہے۔")
+        }
+        if (requestCode == 45) {
+            val name = pendingWhatsAppContact
+            val message = pendingWhatsAppMessage
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && name.isNotBlank() && message.isNotBlank()) searchWhatsAppContact(name, message)
+            else addLine("WAHI AI", "WhatsApp پر نام سے رابطہ تلاش کرنے کے لیے Contacts کی اجازت ضروری ہے۔")
         }
     }
 

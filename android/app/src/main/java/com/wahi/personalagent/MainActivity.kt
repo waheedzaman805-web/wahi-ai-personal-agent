@@ -2,12 +2,14 @@ package com.wahi.personalagent
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.os.Build
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.ContactsContract
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
@@ -32,6 +34,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val worker = Executors.newSingleThreadExecutor()
     private val conversationHistory = mutableListOf<Pair<String, String>>()
     private val apiUrl = "https://wahi-ai-personal-agent.vercel.app/api/chat"
+    private var pendingContactSearch = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -182,7 +185,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             normalized.contains("whatsapp") || command.contains("واٹس ایپ") -> openApp("com.whatsapp", "WhatsApp")
             normalized.contains("youtube") || command.contains("یوٹیوب") -> openApp("com.google.android.youtube", "YouTube")
             normalized.contains("chrome") || command.contains("کروم") || normalized.contains("browser") || command.contains("براوزر") -> openWeb("https://www.google.com", "Browser")
-            normalized.contains("call") || command.contains("کال کرو") || command.contains("فون کرو") -> dialNumber(extractPhone(command))
+            normalized.contains("call") || command.contains("کال کرو") || command.contains("فون کرو") || command.contains("کال ملاؤ") -> {
+                val number = extractPhone(command)
+                if (number.isNotBlank()) dialNumber(number) else findContactForCall(command)
+            }
             normalized.contains("sms") || command.contains("ایس ایم ایس") || command.contains("ٹیکسٹ میسج") ->
                 composeSms(extractPhone(command), extractMessage(command))
             normalized.contains("map") || command.contains("راستہ") || command.contains("نقشہ") ->
@@ -252,6 +258,86 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 addLine("WAHI AI", "پیغام شیئر کرنے کے لیے کوئی ایپ دستیاب نہیں۔")
             }
         }
+    }
+
+    private fun findContactForCall(command: String) {
+        val query = command
+            .replace(Regex("(?i)please|can you|could you|call|phone|contact|in my contacts|my contact|\u0628\u0631\u0627\u06c1\u0645\u06c1\u0631\u0628\u0627\u0646\u06cc|\u0645\u06cc\u0631\u06d2|\u06a9\u0627\u0646\u0679\u06cc\u06a9\u0679\u0633|\u0645\u06cc\u0631\u06d2 \u06a9\u0627\u0646\u0679\u06cc\u06a9\u0679\u0633 \u0645\u06cc\u06ba|\u06a9\u0627\u0644|\u0641\u0648\u0646|\u06a9\u0631\u0648|\u0645\u0644\u0627\u0624"), "")
+            .replace(Regex("[^\\p{L}\\p{N} ]"), " ")
+            .trim()
+        if (query.isBlank()) {
+            addLine("WAHI AI", "جس شخص کو کال کرنی ہے، اس کا نام بتائیں۔")
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            pendingContactSearch = query
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 44)
+            return
+        }
+        searchContactsAndOfferCall(query)
+    }
+
+    private fun searchContactsAndOfferCall(query: String) {
+        val matches = mutableListOf<Pair<String, String>>()
+        try {
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection, null, null,
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " COLLATE NOCASE ASC"
+            )?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val q = query.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length > 1 }
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameIndex).orEmpty()
+                    val number = cursor.getString(numberIndex).orEmpty()
+                    val lower = name.lowercase(Locale.ROOT)
+                    if (number.isNotBlank() && q.isNotEmpty() && q.any { lower.contains(it) }) {
+                        if (matches.none { it.second == number }) matches.add(name to number)
+                    }
+                }
+            }
+        } catch (_: SecurityException) {
+            addLine("WAHI AI", "کانٹیکٹس کی اجازت نہیں ملی۔ Android Settings میں اجازت دیں۔")
+            return
+        } catch (_: Exception) {
+            addLine("WAHI AI", "کانٹیکٹس پڑھنے میں مسئلہ آیا۔")
+            return
+        }
+        when (matches.size) {
+            0 -> {
+                addLine("WAHI AI", "آپ کے کانٹیکٹس میں '$query' سے ملتا ہوا نمبر نہیں ملا۔ نام کی اسپیلنگ چیک کریں۔")
+                speak("یہ نام کانٹیکٹس میں نہیں ملا۔")
+            }
+            1 -> confirmContactCall(matches[0].first, matches[0].second)
+            else -> {
+                val labels = matches.map { "${it.first} — ${it.second}" }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("کس رابطے کو کال کرنی ہے؟")
+                    .setItems(labels) { _, which ->
+                        val chosen = matches[which]
+                        confirmContactCall(chosen.first, chosen.second)
+                    }
+                    .setNegativeButton("منسوخ", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun confirmContactCall(name: String, number: String) {
+        AlertDialog.Builder(this)
+            .setTitle("کال کی تصدیق")
+            .setMessage("$name\n$number\n\nکیا فون ڈائلر کھول دوں؟")
+            .setPositiveButton("ہاں، کال کریں") { _, _ ->
+                addLine("WAHI AI", "$name کا نمبر ڈائلر میں کھول رہا ہوں۔ کال شروع کرنے کے لیے فون میں Call دبائیں۔")
+                launchIntent(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")), "فون ڈائلر")
+            }
+            .setNegativeButton("نہیں", null)
+            .show()
     }
 
     private fun dialNumber(number: String) {

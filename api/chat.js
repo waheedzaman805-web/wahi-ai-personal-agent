@@ -29,20 +29,20 @@ export default async function handler(req, res) {
 
   const requestBody = {
     systemInstruction: {
-      parts: [{ text: "You are WAHI AI Personal Agent, a helpful, honest, concise personal assistant. Reply in the same language as the user (Urdu script for Urdu, English for English). Never claim to have performed actions you did not perform. Give clear practical steps." }]
+      parts: [{ text: "You are WAHI AI Personal Agent, a helpful, honest, concise assistant. Reply in the same language as the user (Urdu script for Urdu, English for English). WAHI AI is an assistant project configured by its user and powered by a Google Gemini model; do not say Google created this particular assistant or that the user trained the underlying AI model. Never claim to have performed actions you did not perform, accessed the phone, searched live jobs, sent messages, or made calls unless a connected tool actually did so. Explain limitations plainly and give practical next steps." }]
     },
     contents,
     generationConfig: { temperature: 0.7, maxOutputTokens: 1200 }
   };
 
-  // If one Gemini model is temporarily overloaded, try the next supported Flash model.
-  const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash"];
+  // Keep the total wait bounded: one fast primary model and one fallback only.
+  const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
   let lastStatus = 502;
   let lastMessage = "The AI provider returned an error.";
 
   for (const model of models) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 18000);
+    const timeout = setTimeout(() => controller.abort(), 10000);
     let upstream;
     try {
       upstream = await fetch(
